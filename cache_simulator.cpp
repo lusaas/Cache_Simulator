@@ -38,7 +38,7 @@ public:
 
     unordered_set<uint64_t> seen_blocks;
 
-    //classificacao de misses
+    //classificacao de misses em cache totalmente associativa virtual
     list<uint64_t> fa_lru;
     unordered_set<uint64_t> fa_lru_set;
 
@@ -61,7 +61,7 @@ public:
     bool access(uint64_t addr) {
         total_accesses++;
 
-        uint64_t block_addr = addr / bsize;
+        uint64_t block_addr = addr / bsize; //calcula o endereco do bloco
         uint64_t index = (addr >> index_shift) & index_mask;
         uint64_t tag = addr >> tag_shift;
 
@@ -70,9 +70,10 @@ public:
         bool is_hit = (it != current_set.end());
 
         bool is_compulsory = false;
+        //se o bloco NAO for encontrado no historico
         if (seen_blocks.find(block_addr) == seen_blocks.end()) {
-            seen_blocks.insert(block_addr);
-            is_compulsory = true;
+            seen_blocks.insert(block_addr); //add no historico
+            is_compulsory = true; //primeira vez que aparece o bloco
         }
 
         bool in_fa_lru = (fa_lru_set.find(block_addr) != fa_lru_set.end());
@@ -106,8 +107,10 @@ public:
             } else {
                 //se nao e compulsorio
                 if (in_fa_lru) {
+                    //se o bloco esta na totalmente associativa, mas a cache real e limitada
                     conflict_misses++;
                 } else {
+                    //se nao esta na totalmente associativa, expulso por espaço fisico
                     capacity_misses++;
                 }
             }
@@ -116,6 +119,7 @@ public:
             if (current_set.size() < assoc) {
                 current_set.push_back(tag);
             } else if (assoc > 0) {
+                //se miss escolhe um bloco aleatorio para substituir
                 uniform_int_distribution<uint32_t> dist(0, assoc - 1);
                 uint32_t victim_idx = dist(rng);
                 current_set[victim_idx] = tag;
@@ -130,6 +134,7 @@ bool is_power_of_two(uint32_t n) {
     return n > 0 && (n & (n - 1)) == 0;
 }
 
+//arruma de big para little endian
 uint32_t swap_endian(uint32_t val) {
     return ((val >> 24) & 0xff) |
            ((val << 8)  & 0xff0000) |
