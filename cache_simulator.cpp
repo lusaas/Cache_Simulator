@@ -130,6 +130,13 @@ bool is_power_of_two(uint32_t n) {
     return n > 0 && (n & (n - 1)) == 0;
 }
 
+uint32_t swap_endian(uint32_t val) {
+    return ((val >> 24) & 0xff) |
+           ((val << 8)  & 0xff0000) |
+           ((val >> 8)  & 0xff00) |
+           ((val << 24) & 0xff000000);
+}
+
 //confere as entradas por parametro
 bool parse_config(const string& config, uint32_t& nsets, uint32_t& bsize, uint32_t& assoc) {
     stringstream ss(config);
@@ -153,27 +160,45 @@ int main (int argc, char *argv[]) {
     uint32_t default_assoc = 1;
 
     vector<CacheLevel> caches;
-    string input_file = "";
+    string input_file = "cacheSimulatorInput1.bin";
 
-    if (argc < 2) {
-        cerr << "Uso: " << argv[0] << " <config_L1> [<config_L2>] [<config_L3>] ... <arquivo_de_entrada>\\n";
-        cerr << "Ou use a configuracao padrao: " << argv[0] << " <arquivo_de_entrada>\\n";
-        return 1;
-    }
-
-    if (argc == 2) {
-        input_file = argv[1];
+    if (argc == 1) {
+        // Caso 1: Nenhuma configuracao passada. Usa padrao de 1 nivel e o arquivo padrao.
         caches.push_back(CacheLevel("L1", default_nsets, default_bsize, default_assoc));
     } else {
-        input_file = argv[argc - 1];
-        for (int i = 1; i < argc - 1; ++i) {
-            uint32_t nsets, bsize, assoc;
-            if (!parse_config(argv[i], nsets, bsize, assoc)) {
-                cerr << "Erro: Configuracao de cache invalida ou nao e potencia de 2: " << argv[i] << "\\n";
-                return 1;
+        // Verifica se o ultimo argumento se parece com uma configuracao de cache (contem o caractere ':')
+        string last_arg = argv[argc - 1];
+        bool last_is_config = (last_arg.find(':') != string::npos);
+
+        if (last_is_config) {
+            // Caso 2: Todos os argumentos sao configuracoes de cache. O arquivo padrao sera usado.
+            for (int i = 1; i < argc; ++i) {
+                uint32_t nsets, bsize, assoc;
+                if (!parse_config(argv[i], nsets, bsize, assoc)) {
+                    cerr << "Erro: Configuracao de cache invalida ou nao e potencia de 2: " << argv[i] << "\n";
+                    return 1;
+                }
+                string level_name = "L" + to_string(i);
+                caches.push_back(CacheLevel(level_name, nsets, bsize, assoc));
             }
-            string level_name = "L" + to_string(i);
-            caches.push_back(CacheLevel(level_name, nsets, bsize, assoc));
+        } else {
+            // Caso 3: O ultimo argumento eh o caminho de um arquivo binario customizado (sobrescreve o padrao).
+            input_file = last_arg;
+            if (argc == 2) {
+                // Apenas "./cache_simulator outro_arquivo.bin" -> usa padrao L1
+                caches.push_back(CacheLevel("L1", default_nsets, default_bsize, default_assoc));
+            } else {
+                // Configuracoes personalizadas + arquivo customizado no final
+                for (int i = 1; i < argc - 1; ++i) {
+                    uint32_t nsets, bsize, assoc;
+                    if (!parse_config(argv[i], nsets, bsize, assoc)) {
+                        cerr << "Erro: Configuracao de cache invalida ou nao e potencia de 2: " << argv[i] << "\n";
+                        return 1;
+                    }
+                    string level_name = "L" + to_string(i);
+                    caches.push_back(CacheLevel(level_name, nsets, bsize, assoc));
+                }
+            }
         }
     }
     ifstream infile(input_file, ios::binary);
@@ -184,6 +209,7 @@ int main (int argc, char *argv[]) {
 
     uint32_t address;
     while (infile.read(reinterpret_cast<char*>(&address), sizeof(address))) {
+        address = swap_endian(address);
         for (size_t i = 0; i < caches.size(); ++i) {
             bool hit = caches[i].access(address);
             if (hit) {
@@ -191,25 +217,25 @@ int main (int argc, char *argv[]) {
             }
         }
     }
-    cout << "========================================================================\\n";
-    cout << "                    RELATORIO DE ESTATISTICAS DA CACHE                  \\n";
-    cout << "========================================================================\\n";
+    cout << "========================================================================\n";
+    cout << "                    RELATORIO DE ESTATISTICAS DA CACHE                  \n";
+    cout << "========================================================================\n";
     
     for (size_t i = 0; i < caches.size(); ++i) {
         const auto& c = caches[i];
         double hit_ratio = c.total_accesses > 0 ? (double)c.hits / c.total_accesses * 100.0 : 0.0;
         double miss_ratio = c.total_accesses > 0 ? (double)c.misses / c.total_accesses * 100.0 : 0.0;
         
-        cout << "Nivel: " << c.name << "\\n";
-        cout << "  Configuracao:        Sets=" << c.nsets << ", BlockSize=" << c.bsize << "B, Assoc=" << c.assoc << "\\n";
-        cout << "  Acessos Totais:      " << c.total_accesses << "\\n";
-        cout << "  Hits:                " << c.hits << " (" << fixed << setprecision(2) << hit_ratio << "%)\\n";
-        cout << "  Misses:              " << c.misses << " (" << miss_ratio << "%)\\n";
-        cout << "  Classificacao de Misses:\\n";
-        cout << "    - Compulsorios:    " << c.compulsory_misses << "\\n";
-        cout << "    - Capacidade:      " << c.capacity_misses << "\\n";
-        cout << "    - Conflito:        " << c.conflict_misses << "\\n";
-        cout << "------------------------------------------------------------------------\\n";
+        cout << "Nivel: " << c.name << "\n";
+        cout << "  Configuracao:        Sets=" << c.nsets << ", BlockSize=" << c.bsize << "B, Assoc=" << c.assoc << "\n";
+        cout << "  Acessos Totais:      " << c.total_accesses << "\n";
+        cout << "  Hits:                " << c.hits << " (" << fixed << setprecision(2) << hit_ratio << "%)\n";
+        cout << "  Misses:              " << c.misses << " (" << miss_ratio << "%)\n";
+        cout << "  Classificacao de Misses:\n";
+        cout << "    - Compulsorios:    " << c.compulsory_misses << "\n";
+        cout << "    - Capacidade:      " << c.capacity_misses << "\n";
+        cout << "    - Conflito:        " << c.conflict_misses << "\n";
+        cout << "------------------------------------------------------------------------\n";
     }
     return 0;
 }
